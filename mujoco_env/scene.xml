@@ -1,0 +1,5 @@
+<mujoco model="go2_world_scene">
+  <compiler meshdir="models/go2/assets"/>
+  <include file="models/go2/go2.xml"/>
+  <include file="models/world/scene.xml"/>
+</mujoco>
