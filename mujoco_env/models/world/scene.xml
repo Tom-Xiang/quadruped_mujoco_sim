@@ -1,13 +1,16 @@
 <mujoco model="common_world">
+  <!-- 统计信息主要影响 viewer 的默认取景中心和显示范围。 -->
   <statistic center="0 0 0.1" extent="0.8"/>
 
   <visual>
+    <!-- 头灯、环境雾和全局视角，主要影响视觉效果，不参与动力学。 -->
     <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
     <rgba haze="0.15 0.25 0.35 1"/>
     <global azimuth="-130" elevation="-20"/>
   </visual>
 
   <asset>
+    <!-- 天空盒纹理：给 viewer 一个渐变天空背景。 -->
     <texture
       type="skybox"
       builtin="gradient"
@@ -16,6 +19,7 @@
       width="512"
       height="3072"
     />
+    <!-- 棋盘格地面纹理。 -->
     <texture
       type="2d"
       name="groundplane"
@@ -27,6 +31,7 @@
       width="300"
       height="300"
     />
+    <!-- 把纹理包装成可复用材质，后面直接贴给地面 geom。 -->
     <material
       name="groundplane"
       texture="groundplane"
@@ -37,12 +42,17 @@
   </asset>
 
   <worldbody>
+    <!-- 主方向光源。 -->
     <light pos="0 0 1.5" dir="0 0 -1" directional="true"/>
+
+    <!-- 无限平面地面，是机器人接触和行走的主要支撑面。 -->
     <geom name="floor" size="0 0 0.05" type="plane" material="groundplane"/>
 
+    <!-- 前方两条低矮平台，可用于基础通过性测试。 -->
     <geom pos="1.2 0 0.04" type="box" size="0.1 2 0.04" quat="1 0 0 0"/>
     <geom pos="1.6 0 0.04" type="box" size="0.1 2 0.04" quat="1 0 0 0"/>
 
+    <!-- 一组逐渐升高的台阶障碍，用来测试上台阶/越障能力。 -->
     <geom pos="2.3 0 0.02" type="box" size="0.2 2 0.15" quat="1 0 0 0"/>
     <geom pos="2.6 0 0.02" type="box" size="0.22 2 0.3" quat="1 0 0 0"/>
     <geom pos="2.8 0 0.02" type="box" size="0.23 2 0.45" quat="1 0 0 0"/>

@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""MuJoCo viewer launcher for the bundled Go2 scene."""
+"""MuJoCo 可视化仿真入口。
+
+这个脚本负责：
+1. 加载场景 XML；
+2. 读取键盘输入并转换成速度/FSM 指令；
+3. 调用 `SimpleTrotController` 生成关节目标角；
+4. 用一个简单的关节 PD 把目标角转换成执行器力矩。
+"""
 
 from __future__ import annotations
 
@@ -61,6 +68,10 @@ SPACE_DEBOUNCE = 0.20
 
 
 def parse_args() -> argparse.Namespace:
+    """解析命令行参数。
+
+    主要允许用户覆盖默认模型路径，或者指定启动时要应用的 keyframe。
+    """
     parser = argparse.ArgumentParser(description="Launch the MuJoCo viewer.")
     parser.add_argument(
         "--model",
@@ -81,6 +92,12 @@ def apply_keyframe(
     data: mujoco.MjData,
     keyframe_name: str,
 ) -> None:
+    """把仿真状态重置到指定 keyframe。
+
+    作用：
+    - 如果传入了合法的 keyframe 名称，就从 XML 里预定义的姿态启动；
+    - 如果没传或找不到，就保持默认状态并执行一次正向动力学刷新派生量。
+    """
     if not keyframe_name:
         mujoco.mj_forward(model, data)
         return
@@ -96,6 +113,11 @@ def apply_keyframe(
 
 
 def get_joint_state_indices(model: mujoco.MjModel) -> tuple[np.ndarray, np.ndarray]:
+    """按固定关节顺序取出 qpos/qvel 索引。
+
+    `simple_walk.py` 输出的 12 个目标角有固定顺序，因此这里把 MuJoCo
+    模型里的关节地址映射成相同顺序，方便后续直接做逐关节 PD 控制。
+    """
     qpos_ids = []
     qvel_ids = []
 
@@ -114,9 +136,16 @@ def make_key_callback(
     key_state: dict[int, dict[str, float | bool]],
     command_lock: threading.Lock,
 ):
+    """创建传给 MuJoCo viewer 的按键回调。
+
+    这个回调只负责两件事：
+    - `Space`：切换有限状态机状态 `lie -> stand -> walk`；
+    - 记录移动相关按键当前是否激活，真正的速度值稍后在主循环里统一计算。
+    """
     space_last_toggle = {"time": -1.0}
 
     def key_callback(keycode: int) -> None:
+        """处理单个键码事件。"""
         now = time.monotonic()
         keycode = int(keycode)
 
@@ -171,6 +200,12 @@ def refresh_velocity_command(
     key_state: dict[int, dict[str, float | bool]],
     command_lock: threading.Lock,
 ) -> dict[str, float | str]:
+    """根据按键状态刷新速度指令。
+
+    作用：
+    - 把 W/S、A/D、J/L 映射成前后、横移、偏航角速度命令；
+    - 如果某个按键长时间没再收到事件，则自动视为松开，避免残留旧速度。
+    """
     now = time.monotonic()
 
     with command_lock:
@@ -202,6 +237,14 @@ def run_viewer(
     data: mujoco.MjData,
     controller: SimpleTrotController,
 ) -> None:
+    """运行 MuJoCo passive viewer 主循环。
+
+    主循环流程：
+    1. 读取键盘并整理出当前速度/FSM 指令；
+    2. 让控制器给出 12 个目标关节角；
+    3. 用关节 PD 计算力矩并写入 `data.ctrl`；
+    4. 推进一步仿真并刷新 viewer。
+    """
     try:
         import mujoco.viewer
     except ImportError as exc:
@@ -211,7 +254,8 @@ def run_viewer(
     ctrl_min = model.actuator_ctrlrange[:, 0]
     ctrl_max = model.actuator_ctrlrange[:, 1]
 
-    # 极简关节 PD：simple_walk 只负责给目标角，这里转成力矩。
+    # 极简关节 PD：`simple_walk.py` 只负责产生目标关节角；
+    # 这里用 kp/kd 把目标角误差转换为力矩，直接驱动 MuJoCo actuator。
     kp = np.array([25.0, 45.0, 35.0] * 4)
     kd = np.array([0.8, 1.5, 1.0] * 4)
 
@@ -232,14 +276,22 @@ def run_viewer(
 
     with mujoco.viewer.launch_passive(model, data, key_callback=key_callback) as viewer:
         while viewer.is_running():
+            # 先根据当前按键状态得到一份线程安全的命令快照，
+            # 避免后面控制计算过程中命令被异步改写。
             cmd_snapshot = refresh_velocity_command(cmd, key_state, command_lock)
 
+            # 控制器输出的是每个关节的期望角度。
             q_target = controller.get_target_positions(data.time, cmd_snapshot)
             q = data.qpos[qpos_ids]
             qd = data.qvel[qvel_ids]
+
+            # 经典 PD：位置误差项负责“拉向目标角”，速度误差项负责阻尼。
             tau = kp * (q_target - q) - kd * qd
+
+            # 最终力矩还要裁剪到执行器在 XML 中声明的控制范围内。
             data.ctrl[:] = np.clip(tau, ctrl_min, ctrl_max)
 
+            # `mj_step` 推进一步动力学，`viewer.sync` 把最新状态同步到窗口。
             mujoco.mj_step(model, data)
             viewer.sync()
             time.sleep(model.opt.timestep)
@@ -248,15 +300,21 @@ def run_viewer(
 
 
 def main() -> None:
+    """程序入口：加载模型、初始化状态并启动 viewer。"""
     args = parse_args()
     model_path = args.model.expanduser().resolve()
 
     if not model_path.exists():
         raise FileNotFoundError(f"Model file not found: {model_path}")
 
+    # 从 XML 构建 MuJoCo 模型与运行时数据。
     model = mujoco.MjModel.from_xml_path(str(model_path))
     data = mujoco.MjData(model)
+
+    # 启动前先切到一个稳定的预定义姿态，避免初始姿势不合理。
     apply_keyframe(model, data, args.keyframe)
+
+    # 控制器本身只生成目标角，不直接和 MuJoCo 交互。
     controller = SimpleTrotController()
     run_viewer(model, data, controller)
 

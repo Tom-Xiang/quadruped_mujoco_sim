@@ -1,5 +1,8 @@
 <mujoco model="go2_world_scene">
+  <!-- 与仓库根目录的 scene.xml 作用相同，这里是 models 目录下的组合入口。 -->
   <compiler meshdir="go2/assets"/>
+  <!-- 引入 Go2 机器人本体模型。 -->
   <include file="go2/go2.xml"/>
+  <!-- 引入公共世界场景配置。 -->
   <include file="world/scene.xml"/>
 </mujoco>

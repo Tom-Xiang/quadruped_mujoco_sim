@@ -1,17 +1,25 @@
 <mujoco model="go2">
+  <!-- 机器人本体模型：定义 Go2 的关节、连杆、碰撞体、执行器、传感器和默认姿态。 -->
   <compiler angle="radian" autolimits="true" />
 
+  <!-- 接触锥和求解相关选项，影响足端接触的稳定性与精度。 -->
   <option cone="elliptic" impratio="100" />
 
   <default>
+    <!-- 整体默认参数：后面所有 childclass="go2" 的 body/joint/geom 都会继承这些设置。 -->
     <default class="go2">
+      <!-- 通用碰撞体参数：摩擦、接触 margin、接触维度。 -->
       <geom friction="0.4" margin="0.001" condim="1"/>
+      <!-- 通用关节参数：转轴、阻尼、转子惯量、摩擦损失。 -->
       <joint axis="0 1 0" damping="0.1" armature="0.01" frictionloss="0.2"/>
+      <!-- 电机默认控制范围。 -->
       <motor ctrlrange="-23.7 23.7"/>
       <default class="abduction">
+        <!-- 髋外展关节：绕 x 轴转动。 -->
         <joint axis="1 0 0" range="-1.0472 1.0472"/>
       </default>
       <default class="hip">
+        <!-- 大腿关节：前腿和后腿的机械限位不同，所以拆成两个子类。 -->
         <default class="front_hip">
           <joint range="-1.5708 3.4907"/>
         </default>
@@ -20,15 +28,19 @@
         </default>
       </default>
       <default class="knee">
+        <!-- 小腿/膝关节弯曲范围更大，并允许更高力矩。 -->
         <joint range="-2.7227 -0.83776"/>
         <motor ctrlrange="-45.43 45.43"/>
       </default>
       <default class="visual">
+        <!-- 视觉 mesh 不参与碰撞，只用于渲染。 -->
         <geom type="mesh" contype="0" conaffinity="0" group="2"/>
       </default>
       <default class="collision">
+        <!-- 碰撞几何体单独分组，便于和视觉 mesh 分离。 -->
         <geom group="3"/>
         <default class="foot">
+          <!-- 足端碰撞球：优先参与地面接触，并给较完整的摩擦参数。 -->
           <geom size="0.022" pos="-0.002 0 -0.213" priority="1" condim="6"
             friction="0.4 0.02 0.01"/>
         </default>
@@ -37,11 +49,13 @@
   </default>
 
   <asset>
+    <!-- 机器人可视化材质。 -->
     <material name="metal" rgba=".9 .95 .95 1" />
     <material name="black" rgba="0 0 0 1" />
     <material name="white" rgba="1 1 1 1" />
     <material name="gray" rgba="0.671705 0.692426 0.774270 1" />
 
+    <!-- 机器人外观 mesh；动力学主要依赖后面的碰撞体和惯量，不依赖这些细网格。 -->
     <mesh file="base_0.obj" />
     <mesh file="base_1.obj" />
     <mesh file="base_2.obj" />
@@ -61,20 +75,31 @@
   </asset>
 
   <worldbody>
+    <!-- 机身主刚体：包含自由基座和四条腿。 -->
     <body name="base_link" pos="0 0 0.445" childclass="go2">
+      <!-- 基座惯量参数决定整机质量分布。 -->
       <inertial pos="0.021112 0 -0.005366" quat="-0.000543471 0.713435 -0.00173769 0.700719"
         mass="6.921"
         diaginertia="0.107027 0.0980771 0.0244531" />
+      <!-- 自由关节允许机身在世界坐标中 6 自由度运动。 -->
       <freejoint />
+
+      <!-- 机身外观 mesh。 -->
       <geom mesh="base_0" material="black" class="visual" />
       <geom mesh="base_1" material="black" class="visual" />
       <geom mesh="base_2" material="black" class="visual" />
       <geom mesh="base_3" material="white" class="visual" />
       <geom mesh="base_4" material="gray" class="visual" />
+
+      <!-- 机身碰撞近似：用若干盒体/圆柱/球近似本体外形。 -->
       <geom size="0.1881 0.04675 0.057" type="box" class="collision" />
       <geom size="0.05 0.045" pos="0.285 0 0.01" type="cylinder" class="collision" />
       <geom size="0.047" pos="0.293 0 -0.06" class="collision" />
+
+      <!-- IMU 站点：后面的姿态、角速度、线加速度传感器都挂在这里。 -->
       <site name="imu" pos="-0.02557 0 0.04232" />
+
+      <!-- FL 前左腿：hip -> thigh -> calf -> foot 的串联结构。 -->
       <body name="FL_hip" pos="0.1934 0.0465 0">
         <inertial pos="-0.0054 0.00194 -0.000105" quat="0.497014 0.499245 0.505462 0.498237"
           mass="0.678"
@@ -104,11 +129,14 @@
             <geom size="0.011 0.0325" pos="0.02 0 -0.148" quat="0.999688 0 0.0249974 0"
               type="cylinder" class="collision" />
             <geom pos="0 0 -0.213" mesh="foot" class="visual" material="black" />
+            <!-- 真正参与足端接触的是这个 foot geom。 -->
             <geom name="FL" class="foot" />
             <body name="FL_foot" pos="0 0 -0.213" />
           </body>
         </body>
       </body>
+
+      <!-- FR 前右腿：结构与 FL 对称。 -->
       <body name="FR_hip" pos="0.1934 -0.0465 0">
         <inertial pos="-0.0054 -0.00194 -0.000105" quat="0.498237 0.505462 0.499245 0.497014"
           mass="0.678"
@@ -144,6 +172,8 @@
           </body>
         </body>
       </body>
+
+      <!-- RL 后左腿：后腿的大腿关节限位与前腿不同。 -->
       <body name="RL_hip" pos="-0.1934 0.0465 0">
         <inertial pos="0.0054 0.00194 -0.000105" quat="0.505462 0.498237 0.497014 0.499245"
           mass="0.678"
@@ -179,6 +209,8 @@
           </body>
         </body>
       </body>
+
+      <!-- RR 后右腿：与 RL 对称。 -->
       <body name="RR_hip" pos="-0.1934 -0.0465 0">
         <inertial pos="0.0054 -0.00194 -0.000105" quat="0.499245 0.497014 0.498237 0.505462"
           mass="0.678"
@@ -220,6 +252,7 @@
   </worldbody>
 
   <actuator>
+    <!-- 每个关节对应一个 motor，`sim_env.py` 会把 PD 算出的力矩写入这些 actuator。 -->
     <motor class="abduction" name="FR_hip" joint="FR_hip_joint" />
     <motor class="hip" name="FR_thigh" joint="FR_thigh_joint" />
     <motor class="knee" name="FR_calf" joint="FR_calf_joint" />
@@ -235,6 +268,7 @@
   </actuator>
 
   <sensor>
+    <!-- 关节位置传感器：读取每个关节当前角度。 -->
     <jointpos name="FR_hip_pos" joint="FR_hip_joint" />
     <jointpos name="FR_thigh_pos" joint="FR_thigh_joint" />
     <jointpos name="FR_calf_pos" joint="FR_calf_joint" />
@@ -248,6 +282,7 @@
     <jointpos name="RL_thigh_pos" joint="RL_thigh_joint" />
     <jointpos name="RL_calf_pos" joint="RL_calf_joint" />
 
+    <!-- 关节速度传感器。 -->
     <jointvel name="FR_hip_vel" joint="FR_hip_joint" />
     <jointvel name="FR_thigh_vel" joint="FR_thigh_joint" />
     <jointvel name="FR_calf_vel" joint="FR_calf_joint" />
@@ -261,6 +296,7 @@
     <jointvel name="RL_thigh_vel" joint="RL_thigh_joint" />
     <jointvel name="RL_calf_vel" joint="RL_calf_joint" />
 
+    <!-- 执行器实际关节力矩反馈，可用于调试控制输出。 -->
     <jointactuatorfrc name="FR_hip_torque" joint="FR_hip_joint" noise="0.01" />
     <jointactuatorfrc name="FR_thigh_torque" joint="FR_thigh_joint" noise="0.01" />
     <jointactuatorfrc name="FR_calf_torque" joint="FR_calf_joint" noise="0.01" />
@@ -274,15 +310,18 @@
     <jointactuatorfrc name="RL_thigh_torque" joint="RL_thigh_joint" noise="0.01" />
     <jointactuatorfrc name="RL_calf_torque" joint="RL_calf_joint" noise="0.01" />
 
+    <!-- IMU 相关传感器：姿态四元数、角速度、线加速度。 -->
     <framequat name="imu_quat" objtype="site" objname="imu" />
     <gyro name="imu_gyro" site="imu" />
     <accelerometer name="imu_acc" site="imu" />
-    
+
+    <!-- IMU 所在参考点的位置和线速度。 -->
     <framepos name="frame_pos" objtype="site" objname="imu" />
     <framelinvel name="frame_vel" objtype="site" objname="imu" />
   </sensor>
 
   <keyframe>
+    <!-- home 是一个默认起始姿态：机身抬起、四腿屈曲，便于从稳定姿势开始。 -->
     <key name="home" qpos="0 0 0.27 1 0 0 0 0 0.9 -1.8 0 0.9 -1.8 0 0.9 -1.8 0 0.9 -1.8"
       ctrl="0 0.9 -1.8 0 0.9 -1.8 0 0.9 -1.8 0 0.9 -1.8" />
   </keyframe>
